@@ -51,6 +51,9 @@ namespace BeyondColors
                 return;
 
             loading = true;
+            if (menu == null)
+                menu = FindFirstObjectByType<MainMenu>();
+
             if (menu != null)
             {
                 bool chinese = menu.IsChinese;
