@@ -1,11 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 
 namespace BeyondColors
 {
@@ -20,7 +20,9 @@ namespace BeyondColors
             public string chineseName;
             [Tooltip("Requires opening the locker before this item can be picked up. Correct items are assigned on the displays.")]
             public bool insideLocker;
-            [NonSerialized] public Renderer[] outlines;
+            [Tooltip("Optional Box Collider on the object's support, such as an easel. It still blocks the player but does not hide this clue.")]
+            public Collider supportCollider;
+            [NonSerialized] public OutlineMesh[] outlines;
             [NonSerialized] public Bounds localBounds;
         }
 
@@ -36,7 +38,21 @@ namespace BeyondColors
             [NonSerialized] public int pitch, yaw;
             [NonSerialized] public bool solved;
             [NonSerialized] public Transform itemPivot;
-            [NonSerialized] public Renderer[] outlines;
+            [NonSerialized] public OutlineMesh[] outlines;
+        }
+
+        private struct OutlineMesh
+        {
+            public MeshRenderer mask;
+            public MeshRenderer edge;
+        }
+
+        private struct HeldPose
+        {
+            public Transform parent;
+            public int sibling;
+            public Vector3 position, scale;
+            public Quaternion rotation;
         }
 
         [Header("Player and chapter UI")]
@@ -44,7 +60,8 @@ namespace BeyondColors
         [SerializeField] private Camera playerCamera;
         [SerializeField] private GameObject gameplayHud;
         [SerializeField] private ChapterOneUI chapterUI;
-        [SerializeField] private TMP_FontAsset uiFont;
+        [SerializeField] private Transform inspectAnchor;
+        [SerializeField, Min(0.05f)] private float inspectSize = 0.32f;
 
         [Header("Nine clues and three displays")]
         [SerializeField] private Clue[] clues = new Clue[9];
@@ -55,12 +72,15 @@ namespace BeyondColors
             new Display { targetYawSteps = 3 },
             new Display { targetPitchSteps = 1, targetYawSteps = 2 }
         };
-        [SerializeField, Min(0.1f)] private float pickupDistance = 2f;
+        [SerializeField, Min(0.1f)] private float pickupDistance = 0.95f;
         [SerializeField, Min(0.1f)] private float tableDistance = 2.5f;
 
         [Header("Locker and exit")]
         [SerializeField] private Transform lockerDoor;
         [SerializeField] private Transform lockerHinge;
+        [SerializeField] private Collider lockerBodyCollider;
+        [SerializeField, Min(0.1f)] private float lockerDistance = 1.2f;
+        [SerializeField, Min(0.1f)] private float lockerItemDistance = 1.6f;
         [SerializeField] private Vector3 lockerOpenEulerOffset = new Vector3(0f, 95f, 0f);
         [SerializeField] private LevelExitSlidingDoor exitDoor;
         [SerializeField] private Shader outlineShader;
@@ -68,20 +88,29 @@ namespace BeyondColors
 
         private const int StepDegrees = 20;
         private const int StepsPerTurn = 18;
+        private static readonly Vector3[] BoundsSamples =
+        {
+            Vector3.zero, Vector3.left, Vector3.right, Vector3.up, Vector3.down, Vector3.forward, Vector3.back
+        };
         private readonly List<int> inventory = new List<int>(9);
         private readonly RaycastHit[] visibilityHits = new RaycastHit[32];
-        private Renderer[] lockerOutline;
-        private Material nearbyOutline, solvedOutline;
+        private OutlineMesh[] lockerOutline;
+        private Material nearbyOutline, solvedOutline, outlineMask;
         private Bounds lockerBounds;
         private MainMenu languageMenu;
         private int worldChoice = -1, selected = -1, preview = -1, adjusting = -1;
-        private int previewPitch, previewYaw, solvedCount;
-        private bool lockerOpen, lockerOpening, nearTable, wasNearTable, turnBlocked, exiting;
+        private int previewPitch, previewYaw, solvedCount, chosenDisplay = -1;
+        private bool lockerOpen, lockerOpening, nearTable, exiting, ready;
         private bool chinese, languageSet;
-        private float messageUntil;
-        private string messageEN, messageZH;
+        private Transform heldPivot;
+        private Quaternion heldStartRotation;
+        private HeldPose heldPose;
+        private readonly List<Collider> heldColliders = new();
+        private readonly List<Rigidbody> heldBodies = new();
+        private KeyControlDirection heldDirection;
+        private float repeatAt;
 
-        private bool Modal => preview >= 0 || adjusting >= 0;
+        private bool InspectingOrRotating => preview >= 0 || adjusting >= 0;
         private bool Gameplay => gameplayHud == null || gameplayHud.activeInHierarchy;
 
         private void Start()
@@ -93,9 +122,22 @@ namespace BeyondColors
                 return;
             }
 
+            if (!BindCanvas())
+            {
+                enabled = false;
+                return;
+            }
+
             languageMenu = FindFirstObjectByType<MainMenu>();
+            if (lockerBodyCollider == null && lockerDoor.parent != null)
+            {
+                Transform lockerBody = lockerDoor.parent.Find("locker01_open");
+                if (lockerBody != null && lockerBody != lockerDoor)
+                    lockerBodyCollider = lockerBody.GetComponent<BoxCollider>();
+            }
             nearbyOutline = CreateOutlineMaterial(new Color(1.5f, 0.95f, 0.25f, 1f));
             solvedOutline = CreateOutlineMaterial(new Color(0.35f, 2.1f, 1.1f, 1f));
+            outlineMask = CreateOutlineMaterial(Color.clear, true);
             foreach (var clue in clues)
             {
                 clue.localBounds = FindLocalBounds(clue.model);
@@ -105,7 +147,7 @@ namespace BeyondColors
                 display.outlines = CreateOutlineMeshes(display.cylinder);
             lockerBounds = FindLocalBounds(lockerDoor);
             lockerOutline = CreateOutlineMeshes(lockerDoor);
-            BuildUI();
+            ready = true;
             if (chapterUI != null)
                 chapterUI.SetClueCount(0);
         }
@@ -113,6 +155,7 @@ namespace BeyondColors
         private bool SetupIsValid()
         {
             if (player == null || playerCamera == null || gameplayHud == null || tableApproach == null ||
+                inspectAnchor == null || inspectAnchor.parent != playerCamera.transform ||
                 lockerDoor == null || lockerHinge == null || exitDoor == null || outlineShader == null ||
                 clues.Length != 9 || displays.Length != 3)
                 return false;
@@ -135,15 +178,16 @@ namespace BeyondColors
 
         private void Update()
         {
-            if (uiRoot == null) return;
+            if (!ready) return;
             if (!Gameplay || exiting)
             {
-                if (Modal) CloseModal();
-                uiRoot.SetActive(false);
+                if (InspectingOrRotating) CloseInspection();
+                chosenDisplay = -1;
+                interactionCanvas.gameObject.SetActive(false);
                 ClearNearbyOutlines();
                 return;
             }
-            uiRoot.SetActive(true);
+            interactionCanvas.gameObject.SetActive(true);
             bool newLanguage = languageMenu != null && languageMenu.IsChinese;
             if (!languageSet || newLanguage != chinese)
             {
@@ -153,43 +197,99 @@ namespace BeyondColors
             }
 
             nearTable = Vector3.Distance(player.transform.position, tableApproach.position) <= tableDistance;
-            if (nearTable != wasNearTable)
+            if (!nearTable && chosenDisplay >= 0)
             {
-                wasNearTable = nearTable;
-                if (!nearTable) selected = -1;
-                RefreshLabels();
+                CloseDisplaySelection();
             }
+            if (!nearTable && adjusting >= 0) CloseInspection();
 
-            if (Modal)
+            if (InspectingOrRotating)
             {
                 ClearNearbyOutlines();
                 SetPrompt(string.Empty);
-                UpdateRotationHold();
+                UpdateKeyboardRotation();
                 return;
             }
 
-            UpdateNearbyChoice();
-            if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+            if (chosenDisplay >= 0)
             {
-                if (worldChoice == -2) StartCoroutine(OpenLocker());
-                else if (worldChoice >= 0) OpenClue(worldChoice);
+                ClearNearbyOutlines();
+                SetPrompt(string.Empty);
             }
-            if (!Modal && nearTable && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame &&
+            else
+            {
+                UpdateNearbyChoice();
+                if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+                {
+                    if (worldChoice == -2) StartCoroutine(OpenLocker());
+                    else if (worldChoice >= 0) OpenClue(worldChoice);
+                }
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (!ready || !Gameplay || exiting) return;
+            if (!InspectingOrRotating && nearTable && Cursor.lockState != CursorLockMode.Locked &&
+                Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame &&
                 (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject()))
                 TryClickCylinder(Mouse.current.position.ReadValue());
+        }
+
+        private void PlaceHeldClue(Clue clue)
+        {
+            Transform view = playerCamera.transform;
+            Vector3 eye = view.position;
+            Vector3 offset = view.rotation * inspectAnchor.localPosition;
+            float distance = offset.magnitude;
+            if (distance < 0.001f) return;
+            Vector3 direction = offset / distance;
+            float obstacle = distance + inspectSize;
+            int count = Physics.RaycastNonAlloc(eye, direction, visibilityHits, obstacle,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int index = 0; index < count; index++)
+            {
+                Collider hit = visibilityHits[index].collider;
+                if (hit.transform.IsChildOf(player.transform) || hit == clue.supportCollider ||
+                    (clue.insideLocker && hit == lockerBodyCollider)) continue;
+                obstacle = Mathf.Min(obstacle, visibilityHits[index].distance);
+            }
+
+            float closest = playerCamera.nearClipPlane + 0.02f;
+            float factor = Mathf.Clamp((obstacle - closest - 0.02f) / inspectSize, 0.08f, 1f);
+            float radius = inspectSize * factor * 0.5f;
+            float depth = Mathf.Min(distance, Mathf.Max(closest + radius, obstacle - radius - 0.01f));
+            heldPivot.SetPositionAndRotation(eye + direction * depth, heldStartRotation);
+            heldPivot.localScale = Vector3.one * factor;
         }
 
         private void UpdateNearbyChoice()
         {
             worldChoice = -1;
             float best = float.PositiveInfinity;
+            int lockerItemChoice = -1;
+            float bestLockerAim = float.PositiveInfinity;
             for (int index = 0; index < clues.Length; index++)
             {
                 var clue = clues[index];
                 if (IsOnDisplay(index)) continue;
+                if (clue.insideLocker)
+                {
+                    float aim = 0f;
+                    bool canInspect = lockerOpen && clue.model.gameObject.activeInHierarchy &&
+                        TryAimAtLockerItem(clue, out aim);
+                    SetOutline(clue.outlines, canInspect, nearbyOutline);
+                    if (canInspect && aim < bestLockerAim)
+                    {
+                        bestLockerAim = aim;
+                        lockerItemChoice = index;
+                    }
+                    continue;
+                }
+
                 float score = 0f;
-                bool near = clue.model.gameObject.activeInHierarchy && (!clue.insideLocker || lockerOpen) &&
-                    TryNearby(clue.model, clue.localBounds.center, out score);
+                bool near = clue.model.gameObject.activeInHierarchy &&
+                    TryNearby(clue.model, clue.localBounds, pickupDistance, 0.60f, clue.supportCollider, out score);
                 SetOutline(clue.outlines, near, nearbyOutline);
                 if (near && score < best)
                 {
@@ -197,37 +297,78 @@ namespace BeyondColors
                     worldChoice = index;
                 }
             }
-            float lockerScore = 0f;
-            bool nearLocker = !lockerOpen && !lockerOpening && TryNearby(lockerDoor, lockerBounds.center, out lockerScore);
+            bool nearLocker = !lockerOpen && !lockerOpening &&
+                TryNearby(lockerDoor, lockerBounds, lockerDistance, 0.65f, lockerBodyCollider, out _);
             SetOutline(lockerOutline, nearLocker, nearbyOutline);
-            if (nearLocker && lockerScore < best)
+            if (nearLocker)
                 worldChoice = -2;
+            else if (lockerItemChoice >= 0)
+                worldChoice = lockerItemChoice;
 
-            if (Time.unscaledTime < messageUntil) SetPrompt(L(messageEN, messageZH));
-            else if (worldChoice == -2) SetPrompt(L("[E] Open locker", "[E] 打开柜门"));
-            else if (worldChoice >= 0) SetPrompt(L("[E] Inspect and pick up", "[E] 查看并拾取") + "  ·  " + ItemLabel(worldChoice));
-            else if (nearTable) SetPrompt(L("Select an item, then a display.", "先选背包物品，再选摆台。"));
+            if (worldChoice == -2) SetPrompt(L("[E] Open locker", "[E] 打开柜门"));
+            else if (worldChoice >= 0) SetPrompt(L("[E] Inspect", "[E] 查看"));
             else SetPrompt(string.Empty);
         }
 
-        private bool TryNearby(Transform target, Vector3 localCenter, out float score)
+        private bool TryAimAtLockerItem(Clue clue, out float aim)
         {
-            Vector3 point = target.TransformPoint(localCenter);
+            aim = float.PositiveInfinity;
+            Vector3 center = clue.model.TransformPoint(clue.localBounds.center);
+            Vector3 offset = center - playerCamera.transform.position;
+            offset.y = 0f;
+            if (offset.sqrMagnitude > lockerItemDistance * lockerItemDistance) return false;
+
+            // Solid box colliders around the cabinet can cover the whole interior even after the door opens.
+            Vector3 viewport = playerCamera.WorldToViewportPoint(center);
+            if (viewport.z <= playerCamera.nearClipPlane || viewport.x < 0.18f || viewport.x > 0.82f ||
+                viewport.y < 0.06f || viewport.y > 0.94f) return false;
+
+            aim = new Vector2(viewport.x - 0.5f, viewport.y - 0.5f).sqrMagnitude;
+            return true;
+        }
+
+        private bool TryNearby(Transform target, Bounds bounds, float range, float minimumFacing,
+            Collider ignoredCollider, out float score)
+        {
+            Vector3 eye = playerCamera.transform.position;
+            // Try the closest surface first so a supporting prop does not have to expose the model's center.
+            Vector3 surface = bounds.ClosestPoint(target.InverseTransformPoint(eye));
+            if (TryVisiblePoint(target, target.TransformPoint(surface), range, minimumFacing,
+                ignoredCollider, out score)) return true;
+
+            foreach (Vector3 sample in BoundsSamples)
+            {
+                Vector3 point = target.TransformPoint(bounds.center + Vector3.Scale(bounds.extents, sample * 0.90f));
+                if (TryVisiblePoint(target, point, range, minimumFacing, ignoredCollider, out score))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool TryVisiblePoint(Transform target, Vector3 point, float range, float minimumFacing,
+            Collider ignoredCollider, out float score)
+        {
             Vector3 delta = point - playerCamera.transform.position;
             float distance = delta.magnitude;
             score = distance;
-            if (distance > pickupDistance) return false;
+            Vector3 fromPlayer = point - player.transform.position;
+            fromPlayer.y = 0f;
+            if (fromPlayer.sqrMagnitude > range * range || Mathf.Abs(delta.y) > 1.7f) return false;
             if (distance < 0.001f) return true;
 
             Vector3 direction = delta / distance;
+            float facing = Vector3.Dot(playerCamera.transform.forward, direction);
+            if (facing < minimumFacing) return false;
             int count = Physics.RaycastNonAlloc(playerCamera.transform.position, direction, visibilityHits,
                 Mathf.Max(0f, distance - 0.015f), Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             for (int index = 0; index < count; index++)
             {
-                Transform hit = visibilityHits[index].collider.transform;
+                Collider obstacle = visibilityHits[index].collider;
+                if (obstacle == ignoredCollider) continue;
+                Transform hit = obstacle.transform;
                 if (!hit.IsChildOf(target) && !hit.IsChildOf(player.transform)) return false;
             }
-            score += 0.75f * (1f - Vector3.Dot(playerCamera.transform.forward, direction));
+            score += 0.75f * (1f - facing);
             return true;
         }
 
@@ -266,56 +407,84 @@ namespace BeyondColors
 
         private void OpenClue(int index)
         {
-            CreatePreview(clues[index].model);
-            clues[index].model.gameObject.SetActive(false);
             preview = index;
             previewPitch = previewYaw = 0;
-            BeginModal();
+            var clue = clues[index];
+            var model = clue.model;
+            heldPose = new HeldPose { parent = model.parent, sibling = model.GetSiblingIndex(),
+                position = model.localPosition, rotation = model.localRotation, scale = model.localScale };
+            foreach (var collider in model.GetComponentsInChildren<Collider>(true))
+                if (collider.enabled) { heldColliders.Add(collider); collider.enabled = false; }
+            foreach (var body in model.GetComponentsInChildren<Rigidbody>(true))
+                if (!body.isKinematic) { heldBodies.Add(body); body.isKinematic = true; }
+
+            heldPivot = new GameObject("Held Clue Pivot").transform;
+            SceneManager.MoveGameObjectToScene(heldPivot.gameObject, gameObject.scene);
+            heldStartRotation = playerCamera.transform.rotation * inspectAnchor.localRotation;
+            Quaternion viewRotation = Quaternion.Inverse(heldStartRotation) * model.rotation;
+            Vector3 originalScale = model.lossyScale;
+            float diameter = Vector3.Scale(clue.localBounds.size, originalScale).magnitude;
+            model.SetParent(heldPivot, false);
+            model.localRotation = viewRotation;
+            model.localScale = originalScale * (inspectSize / Mathf.Max(0.001f, diameter));
+            model.localPosition = -(viewRotation * Vector3.Scale(clue.localBounds.center, model.localScale));
+            PlaceHeldClue(clue);
+            ClearNearbyOutlines();
+            SetPrompt(string.Empty);
+            RefreshLabels();
         }
 
         private void ConfirmClue()
         {
             if (preview < 0) return;
             int item = preview;
+            RestoreHeldClue(true);
             inventory.Add(item);
-            preview = -1;
-            CloseModal();
+            CloseInspection();
         }
 
         private void SelectItem(int index)
         {
-            if (!Gameplay || Modal || exiting || !inventory.Contains(index)) return;
+            if (!Gameplay || InspectingOrRotating || exiting || !inventory.Contains(index)) return;
             selected = selected == index ? -1 : index;
-            if (!nearTable && selected >= 0) ShowMessage("Walk up to the display table.", "请走到静物摆台旁。");
+            displayError = false;
             RefreshLabels();
         }
 
         private void SelectDisplay(int index)
         {
-            if (!Gameplay || !nearTable || Modal || exiting) return;
+            if (!Gameplay || !nearTable || InspectingOrRotating || exiting) return;
             var display = displays[index];
             if (display.item >= 0)
             {
-                if (display.solved) return;
+                chosenDisplay = -1;
                 adjusting = index;
-                BeginModal();
+                RefreshLabels();
                 return;
             }
-            if (selected < 0)
-            {
-                ShowMessage("Choose an item in your inventory.", "请先选择一件背包物品。");
-                return;
-            }
+            chosenDisplay = index;
+            displayError = false;
+            RefreshLabels();
+        }
+
+        private void PlaceSelectedItem()
+        {
+            if (!Gameplay || exiting || !nearTable || chosenDisplay < 0 || selected < 0 || !inventory.Contains(selected)) return;
+            int index = chosenDisplay;
+            var display = displays[index];
+            if (display.item >= 0) return;
             var model = clues[selected].model;
             if (model != display.correctItem)
             {
-                ShowMessage("This item does not fit this display.", "这件物品不适合这个摆台。");
+                displayError = true;
+                RefreshLabels();
                 return;
             }
 
             display.item = selected;
             inventory.Remove(selected);
             selected = -1;
+            chosenDisplay = -1;
             display.itemPivot = new GameObject("Placed Item Pivot").transform;
             display.itemPivot.SetParent(display.anchor, false);
             model.SetParent(display.itemPivot, true);
@@ -325,7 +494,8 @@ namespace BeyondColors
             model.localPosition = -Vector3.Scale(baseCenter, model.localScale);
             model.gameObject.SetActive(true);
             adjusting = index;
-            BeginModal();
+            SetPrompt(string.Empty);
+            RefreshLabels();
             CheckDisplay(index);
         }
 
@@ -335,7 +505,7 @@ namespace BeyondColors
             {
                 previewPitch = Wrap(previewPitch + vertical);
                 previewYaw = Wrap(previewYaw + horizontal);
-                previewPivot.localRotation = Rotation(previewPitch, previewYaw);
+                heldPivot.rotation = heldStartRotation * Rotation(previewPitch, previewYaw);
             }
             else if (adjusting >= 0)
             {
@@ -354,16 +524,20 @@ namespace BeyondColors
         {
             var display = displays[index];
             Quaternion target = Rotation(display.targetPitchSteps, display.targetYawSteps);
-            if (display.solved || Quaternion.Angle(Rotation(display.pitch, display.yaw), target) > 0.5f) return;
+            bool matched = Quaternion.Angle(Rotation(display.pitch, display.yaw), target) <= 0.5f;
+            if (display.solved == matched) return;
 
-            display.solved = true;
-            solvedCount++;
-            SetOutline(display.outlines, true, solvedOutline);
-            SetOutline(clues[display.item].outlines, true, solvedOutline);
+            display.solved = matched;
+            solvedCount += matched ? 1 : -1;
+            SetOutline(display.outlines, matched, solvedOutline);
+            SetOutline(clues[display.item].outlines, matched, solvedOutline);
             if (chapterUI != null) chapterUI.SetClueCount(solvedCount);
-            CloseModal();
-            if (solvedCount == displays.Length) StartCoroutine(CompleteChapter());
-            else ShowMessage("Matched", "匹配成功");
+            RefreshLabels();
+            if (solvedCount == displays.Length)
+            {
+                CloseInspection();
+                StartCoroutine(CompleteChapter());
+            }
         }
 
         private IEnumerator CompleteChapter()
@@ -374,32 +548,42 @@ namespace BeyondColors
             exitDoor.OpenAndLoadNextScene();
         }
 
-        private void BeginModal()
+        private void CloseDisplaySelection()
         {
-            turnBlocked = player.enabled;
-            player.enabled = false;
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
+            chosenDisplay = -1;
+            displayError = false;
             RefreshLabels();
         }
 
-        private void CloseModal()
+        private void CloseInspection()
         {
-            if (preview >= 0) clues[preview].model.gameObject.SetActive(true);
-            preview = -1;
+            if (preview >= 0) RestoreHeldClue(false);
             adjusting = -1;
-            StopRotationHold();
-            DestroyPreview();
-            if (turnBlocked && Gameplay && !exiting) player.enabled = true;
-            turnBlocked = false;
+            heldDirection = KeyControlDirection.None;
             RefreshLabels();
         }
 
-        private void ShowMessage(string english, string chineseText)
+        private void RestoreHeldClue(bool pickedUp)
         {
-            messageEN = english;
-            messageZH = chineseText;
-            messageUntil = Time.unscaledTime + 2.1f;
+            if (preview < 0) return;
+            Transform model = clues[preview].model;
+            preview = -1;
+            if (model != null)
+            {
+                if (pickedUp) model.gameObject.SetActive(false);
+                model.SetParent(heldPose.parent, false);
+                model.SetLocalPositionAndRotation(heldPose.position, heldPose.rotation);
+                model.localScale = heldPose.scale;
+                model.SetSiblingIndex(heldPose.sibling);
+            }
+            foreach (var collider in heldColliders)
+                if (collider != null) collider.enabled = true;
+            foreach (var body in heldBodies)
+                if (body != null) body.isKinematic = false;
+            heldColliders.Clear();
+            heldBodies.Clear();
+            if (heldPivot != null) Destroy(heldPivot.gameObject);
+            heldPivot = null;
         }
 
         private bool IsOnDisplay(int item) => Array.Exists(displays, display => display.item == item);
@@ -418,45 +602,66 @@ namespace BeyondColors
             SetOutline(lockerOutline, false, nearbyOutline);
         }
 
-        private Material CreateOutlineMaterial(Color color)
+        private Material CreateOutlineMaterial(Color color, bool mask = false)
         {
             var material = new Material(outlineShader);
             material.SetColor("_Color", color);
-            material.SetFloat("_Thickness", outlineThickness);
+            material.SetFloat("_Thickness", mask ? 0f : outlineThickness);
+            material.SetInt("_ColorWrite", mask ? 0 : 15);
+            material.SetInt("_StencilCompare", (int)(mask ? CompareFunction.Always : CompareFunction.NotEqual));
+            material.SetInt("_StencilPass", (int)(mask ? StencilOp.Replace : StencilOp.Keep));
+            material.renderQueue = (int)RenderQueue.Transparent + (mask ? 8 : 9);
             return material;
         }
 
-        private Renderer[] CreateOutlineMeshes(Transform model)
+        private OutlineMesh[] CreateOutlineMeshes(Transform model)
         {
-            var outlineMeshes = new List<Renderer>();
+            var outlineMeshes = new List<OutlineMesh>();
             foreach (var filter in model.GetComponentsInChildren<MeshFilter>(true))
             {
-                if (filter.sharedMesh == null || !filter.TryGetComponent<MeshRenderer>(out _)) continue;
-                var child = new GameObject("Interaction Outline", typeof(MeshFilter), typeof(MeshRenderer));
-                child.layer = filter.gameObject.layer;
-                child.transform.SetParent(filter.transform, false);
-                child.GetComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
-                var renderer = child.GetComponent<MeshRenderer>();
-                renderer.shadowCastingMode = ShadowCastingMode.Off;
-                renderer.receiveShadows = false;
-                renderer.enabled = false;
-                outlineMeshes.Add(renderer);
+                if (filter.sharedMesh == null || !filter.TryGetComponent<MeshRenderer>(out var source) || !source.enabled) continue;
+                outlineMeshes.Add(new OutlineMesh
+                {
+                    mask = CreateOutlinePart(filter, "Interaction Outline Mask", outlineMask),
+                    edge = CreateOutlinePart(filter, "Interaction Outline Edge", nearbyOutline)
+                });
             }
             return outlineMeshes.ToArray();
         }
 
-        private static void SetOutline(Renderer[] renderers, bool visible, Material material)
+        private static MeshRenderer CreateOutlinePart(MeshFilter filter, string partName, Material material)
         {
-            foreach (var renderer in renderers)
+            var child = new GameObject(partName, typeof(MeshFilter), typeof(MeshRenderer));
+            child.layer = filter.gameObject.layer;
+            child.transform.SetParent(filter.transform, false);
+            child.GetComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
+            var renderer = child.GetComponent<MeshRenderer>();
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.enabled = false;
+            var properties = new MaterialPropertyBlock();
+            properties.SetVector("_MeshCenterOS", filter.sharedMesh.bounds.center);
+            renderer.SetPropertyBlock(properties);
+            SetAllSubmeshMaterials(renderer, material);
+            return renderer;
+        }
+
+        private static void SetAllSubmeshMaterials(Renderer renderer, Material material)
+        {
+            var materials = new Material[renderer.GetComponent<MeshFilter>().sharedMesh.subMeshCount];
+            for (int index = 0; index < materials.Length; index++) materials[index] = material;
+            renderer.sharedMaterials = materials;
+        }
+
+        private static void SetOutline(OutlineMesh[] renderers, bool visible, Material material)
+        {
+            if (renderers == null) return;
+            foreach (var pair in renderers)
             {
-                if (visible && renderer.sharedMaterial != material)
-                {
-                    int count = renderer.GetComponent<MeshFilter>().sharedMesh.subMeshCount;
-                    var materials = new Material[count];
-                    for (int index = 0; index < count; index++) materials[index] = material;
-                    renderer.sharedMaterials = materials;
-                }
-                renderer.enabled = visible;
+                if (pair.mask == null || pair.edge == null) continue;
+                if (visible && pair.edge.sharedMaterial != material) SetAllSubmeshMaterials(pair.edge, material);
+                pair.mask.enabled = visible;
+                pair.edge.enabled = visible;
             }
         }
 
@@ -483,15 +688,10 @@ namespace BeyondColors
 
         private void OnDestroy()
         {
-            DestroyPreview();
-            if (previewTexture != null)
-            {
-                previewTexture.Release();
-                Destroy(previewTexture);
-            }
-            if (uiRoot != null) Destroy(uiRoot);
+            RestoreHeldClue(false);
             if (nearbyOutline != null) Destroy(nearbyOutline);
             if (solvedOutline != null) Destroy(solvedOutline);
+            if (outlineMask != null) Destroy(outlineMask);
         }
     }
 }
