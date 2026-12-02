@@ -10597,6 +10597,10 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 4012160184042710620, guid: 5a7056a0d63e7b147ae4d29ac6fcafbc, type: 3}
+      propertyPath: m_AnchoredPosition.y
+      value: -59.99994
+      objectReference: {fileID: 0}
     - target: {fileID: 5111748726624041975, guid: 5a7056a0d63e7b147ae4d29ac6fcafbc, type: 3}
       propertyPath: m_Name
       value: Chapter 1 Canvas
