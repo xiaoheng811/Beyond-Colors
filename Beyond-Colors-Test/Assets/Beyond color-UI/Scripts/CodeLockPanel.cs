@@ -40,10 +40,12 @@ namespace BeyondColors
             };
         }
 
+        internal bool CanOpen => isActiveAndEnabled && !opened && !solved && panelRoot != null &&
+            (gameplayGate == null || gameplayGate.activeInHierarchy);
+
         public void Open()
         {
-            if (!isActiveAndEnabled || opened || solved || panelRoot == null ||
-                (gameplayGate != null && !gameplayGate.activeInHierarchy))
+            if (!CanOpen)
                 return;
 
             if (!ValidSetup())
