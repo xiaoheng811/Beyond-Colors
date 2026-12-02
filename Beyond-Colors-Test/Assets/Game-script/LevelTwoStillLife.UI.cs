@@ -20,12 +20,11 @@ namespace BeyondColors
         [SerializeField] private Button inspectBack;
         [SerializeField] private Button inspectConfirm;
 
-        [Header("Manual display panel")]
-        [SerializeField] private GameObject displayPanel;
-        [SerializeField] private TMP_Text displayTitle;
-        [SerializeField] private TMP_Text displayHint;
-        [SerializeField] private Button displayPlace;
-        [SerializeField] private Button displayBack;
+        [SerializeField, HideInInspector] private GameObject displayPanel;
+        [Header("Table rotation")]
+        [SerializeField] private GameObject tablePrompt;
+        [SerializeField] private Button rotateLeftButton;
+        [SerializeField] private Button rotateRightButton;
 
         [Header("Manual inventory with one reusable row")]
         [SerializeField] private GameObject inventoryPanel;
@@ -35,14 +34,12 @@ namespace BeyondColors
 
         private Button[] inventoryButtons;
         private TMP_Text[] inventoryLabels;
-        private TMP_Text inspectBackText, inspectConfirmText, placeText, displayBackText;
-        private bool displayError;
+        private TMP_Text inspectBackText, inspectConfirmText;
 
         private bool BindCanvas()
         {
             if (interactionCanvas == null || promptPanel == null || promptText == null ||
                 inspectBar == null || inspectHint == null || inspectBack == null || inspectConfirm == null ||
-                displayPanel == null || displayTitle == null || displayHint == null || displayPlace == null || displayBack == null ||
                 inventoryPanel == null || inventoryTitle == null || inventoryRows == null || inventoryItemTemplate == null ||
                 inventoryItemTemplate.GetComponentInChildren<TMP_Text>(true) == null)
             {
@@ -51,14 +48,17 @@ namespace BeyondColors
                 return false;
             }
 
+            if (!BindTableUi())
+            {
+                interactionCanvas.gameObject.SetActive(false);
+                return false;
+            }
+
             inspectBack.onClick.AddListener(CloseInspection);
             inspectConfirm.onClick.AddListener(ConfirmClue);
-            displayPlace.onClick.AddListener(PlaceSelectedItem);
-            displayBack.onClick.AddListener(CloseDisplaySelection);
+            if (displayPanel != null) displayPanel.SetActive(false);
             inspectBackText = inspectBack.GetComponentInChildren<TMP_Text>(true);
             inspectConfirmText = inspectConfirm.GetComponentInChildren<TMP_Text>(true);
-            placeText = displayPlace.GetComponentInChildren<TMP_Text>(true);
-            displayBackText = displayBack.GetComponentInChildren<TMP_Text>(true);
 
             inventoryItemTemplate.gameObject.SetActive(false);
             inventoryButtons = new Button[clues.Length];
@@ -89,7 +89,7 @@ namespace BeyondColors
 
         private void RefreshLabels()
         {
-            inventoryPanel.SetActive(!InspectingOrRotating);
+            inventoryPanel.SetActive(preview < 0);
             SetLabel(inventoryTitle, L("INVENTORY", "背包") + $"  {inventory.Count}/{clues.Length}");
             for (int row = 0; row < inventoryButtons.Length; row++)
             {
@@ -98,35 +98,44 @@ namespace BeyondColors
                 if (!occupied) continue;
                 int index = inventory[row];
                 SetLabel(inventoryLabels[row], ItemLabel(index));
-                inventoryLabels[row].color = selected == index ? new Color32(230, 197, 118, 255) : Color.white;
+                inventoryButtons[row].interactable = nearTable && !exiting;
+                inventoryLabels[row].color = Color.white;
             }
 
-            inspectBar.SetActive(InspectingOrRotating);
-            inspectConfirm.gameObject.SetActive(preview >= 0);
-            bool matched = adjusting >= 0 && displays[adjusting].solved;
-            SetLabel(inspectHint, matched ? L("Matched · Arrow keys to rotate", "已匹配 · 方向键旋转") :
-                L("Use the arrow keys to rotate", "使用键盘方向键旋转"));
+            inspectBar.SetActive(preview >= 0);
+            SetLabel(inspectHint, L("Use the arrow keys to rotate", "使用键盘方向键旋转"));
             SetLabel(inspectBackText, L("BACK", "返回"));
             SetLabel(inspectConfirmText, L("CONFIRM", "确认拾取"));
+        }
 
-            displayPanel.SetActive(chosenDisplay >= 0);
-            if (chosenDisplay < 0) return;
+        private bool BindTableUi()
+        {
+            if (tablePrompt == null || rotateLeftButton == null || rotateRightButton == null ||
+                rotateLeftButton == rotateRightButton ||
+                !rotateLeftButton.transform.IsChildOf(interactionCanvas.transform) ||
+                !rotateRightButton.transform.IsChildOf(interactionCanvas.transform))
+            {
+                Debug.LogError("Chapter 2 Puzzle: assign Table Prompt and both rotation buttons under Chapter 2 Interaction Canvas.", this);
+                return false;
+            }
 
-            var display = displays[chosenDisplay];
-            SetLabel(displayTitle, L($"DISPLAY {chosenDisplay + 1}", $"摆台 {chosenDisplay + 1}"));
-            bool available = display.item < 0;
-            displayPlace.gameObject.SetActive(available);
-            displayPlace.interactable = selected >= 0;
-            SetLabel(placeText, L("PLACE", "摆放"));
-            SetLabel(displayBackText, L("BACK", "返回"));
-            if (display.solved)
-                SetLabel(displayHint, L("Matched", "已匹配"));
-            else if (displayError)
-                SetLabel(displayHint, L("This item does not fit this display.", "这件物品不适合这个摆台。"));
-            else if (selected >= 0)
-                SetLabel(displayHint, ItemLabel(selected));
-            else
-                SetLabel(displayHint, L("Choose an item in your inventory.", "请在背包里选一件物品。"));
+            tablePrompt.SetActive(false);
+            rotateLeftButton.onClick.AddListener(() => RotateTableItem(-1));
+            rotateRightButton.onClick.AddListener(() => RotateTableItem(1));
+            rotateLeftButton.interactable = false;
+            rotateRightButton.interactable = false;
+            return true;
+        }
+
+        private void UpdateTableUi(bool available)
+        {
+            tablePrompt.SetActive(available && worldChoice == -1);
+            bool visible = Gameplay && !exiting && preview < 0;
+            bool canRotate = available && selectedTableSlot >= 0 && displays[selectedTableSlot].item >= 0;
+            rotateLeftButton.gameObject.SetActive(visible);
+            rotateRightButton.gameObject.SetActive(visible);
+            rotateLeftButton.interactable = canRotate;
+            rotateRightButton.interactable = canRotate;
         }
 
         private void SetLabel(TMP_Text label, string value)

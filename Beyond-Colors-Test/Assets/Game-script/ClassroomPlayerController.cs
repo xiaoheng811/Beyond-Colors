@@ -4,10 +4,11 @@ using UnityEngine.InputSystem;
 namespace BeyondColors
 {
     [DisallowMultipleComponent]
-    [RequireComponent(typeof(CharacterController))]
     public sealed class ClassroomPlayerController : MonoBehaviour
     {
         [SerializeField] private Transform cameraView;
+        [SerializeField, Tooltip("Only rotate the camera. Keep movement under the scene's own controls.")]
+        private bool lookOnly;
         [SerializeField, Min(0f)] private float moveSpeed = 3.2f;
         [SerializeField, Min(0f)] private float mouseSensitivity = 0.14f;
         [SerializeField, Range(5f, 89f)] private float lookLimit = 80f;
@@ -27,8 +28,7 @@ namespace BeyondColors
 
         private void OnEnable()
         {
-            if (cameraView == null)
-                return;
+            if (cameraView == null) return;
 
             pitch = Mathf.Clamp(Mathf.DeltaAngle(0f, cameraView.localEulerAngles.x), -lookLimit, lookLimit);
             verticalSpeed = 0f;
@@ -37,19 +37,25 @@ namespace BeyondColors
 
         private void OnDisable()
         {
-            if (cameraView == null)
-                return;
+            if (cameraView != null) ReleaseCursor();
+        }
 
-            ReleaseCursor();
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused && looking) ReleaseCursor();
         }
 
         private void Update()
         {
             float deltaTime = Time.deltaTime;
-            if (cameraView == null || deltaTime <= 0f)
+            if (cameraView == null || deltaTime <= 0f || !Application.isFocused)
+            {
+                if (looking) ReleaseCursor();
                 return;
+            }
 
             UpdateLook();
+            if (lookOnly || motor == null) return;
 
             Keyboard keyboard = Keyboard.current;
             Vector2 input = Vector2.zero;
@@ -72,29 +78,32 @@ namespace BeyondColors
             Mouse mouse = Mouse.current;
             if (mouse == null || !mouse.rightButton.isPressed)
             {
-                if (looking)
-                    ReleaseCursor();
+                if (looking || Cursor.lockState == CursorLockMode.Locked) ReleaseCursor();
                 return;
             }
 
-            if (!looking)
+            if (!looking || Cursor.lockState != CursorLockMode.Locked)
             {
-                looking = true;
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
+                looking = true;
                 return;
             }
 
             Vector2 delta = mouse.delta.ReadValue() * mouseSensitivity;
-            transform.Rotate(0f, delta.x, 0f, Space.Self);
-            pitch = Mathf.Clamp(pitch - delta.y, -lookLimit, lookLimit);
-            cameraView.localRotation = Quaternion.Euler(pitch, 0f, 0f);
-        }
+            if (delta == Vector2.zero) return;
 
-        private void OnApplicationFocus(bool focused)
-        {
-            if (!focused && looking)
-                ReleaseCursor();
+            pitch = Mathf.Clamp(pitch - delta.y, -lookLimit, lookLimit);
+            if (cameraView == transform || lookOnly)
+            {
+                Vector3 rotation = cameraView.localEulerAngles;
+                cameraView.localRotation = Quaternion.Euler(pitch, rotation.y + delta.x, rotation.z);
+            }
+            else
+            {
+                transform.Rotate(0f, delta.x, 0f, Space.Self);
+                cameraView.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            }
         }
 
         private void ReleaseCursor()
