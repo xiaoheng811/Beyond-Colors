@@ -119,21 +119,18 @@ namespace BeyondColors
                 return false;
             }
 
-            tablePrompt.SetActive(false);
             rotateLeftButton.onClick.AddListener(() => RotateTableItem(-1));
             rotateRightButton.onClick.AddListener(() => RotateTableItem(1));
-            rotateLeftButton.interactable = false;
-            rotateRightButton.interactable = false;
+            UpdateTableUi(false);
             return true;
         }
 
         private void UpdateTableUi(bool available)
         {
             tablePrompt.SetActive(available && worldChoice == -1);
-            bool visible = Gameplay && !exiting && preview < 0;
             bool canRotate = available && selectedTableSlot >= 0 && displays[selectedTableSlot].item >= 0;
-            rotateLeftButton.gameObject.SetActive(visible);
-            rotateRightButton.gameObject.SetActive(visible);
+            rotateLeftButton.gameObject.SetActive(canRotate);
+            rotateRightButton.gameObject.SetActive(canRotate);
             rotateLeftButton.interactable = canRotate;
             rotateRightButton.interactable = canRotate;
         }

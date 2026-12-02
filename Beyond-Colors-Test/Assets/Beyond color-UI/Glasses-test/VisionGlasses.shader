@@ -33,6 +33,7 @@ Shader "Beyond Colors/Vision Glasses"
             CBUFFER_END
 
             float _BeyondColorsVisionGlasses;
+            float _BeyondColorsColorBlindWorld;
 
             float3 SimulateDeuteranopia(float3 color)
             {
@@ -114,8 +115,14 @@ Shader "Beyond Colors/Vision Glasses"
                 float4 sceneColor = SAMPLE_TEXTURE2D_X_LOD(
                     _BlitTexture, sampler_LinearClamp, input.texcoord, 0);
 
-                if (max(_PreviewGlasses, _BeyondColorsVisionGlasses) < 0.5)
+                bool glassesEquipped = max(_PreviewGlasses, _BeyondColorsVisionGlasses) >= 0.5;
+                bool colorBlindWorld = _BeyondColorsColorBlindWorld >= 0.5;
+                if (!glassesEquipped && !colorBlindWorld)
                     return sceneColor;
+
+                float3 simulatedColor = SimulateDeuteranopia(sceneColor.rgb);
+                if (!glassesEquipped)
+                    return float4(simulatedColor, sceneColor.a);
 
                 float2 screenSize = GetScaledScreenParams().xy;
                 float2 position = input.positionCS.xy;
@@ -150,7 +157,9 @@ Shader "Beyond Colors/Vision Glasses"
                 float metalLight = 0.27 + 0.55 * saturate((255.0 - p.y) / 24.0);
                 frameColor = lerp(frameColor, float3(0.35, 0.20, 0.095) * metalLight, hingeCoverage);
 
-                float3 viewColor = lerp(sceneColor.rgb, SimulateDeuteranopia(sceneColor.rgb), inside);
+                float3 outsideColor = colorBlindWorld ? simulatedColor : sceneColor.rgb;
+                float3 lensColor = colorBlindWorld ? sceneColor.rgb : simulatedColor;
+                float3 viewColor = lerp(outsideColor, lensColor, inside);
                 viewColor = lerp(viewColor, frameColor, rim * _FrameColor.a);
                 return float4(viewColor, sceneColor.a);
             }

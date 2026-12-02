@@ -24604,7 +24604,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &752777122
 RectTransform:
   m_ObjectHideFlags: 0
@@ -26448,6 +26448,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b2c2419b081c86c4b805fd57062d4659, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BeyondColors.VisionGlassesToggle
+  colorBlindWithoutGlasses: 1
 --- !u!1 &793983376
 GameObject:
   m_ObjectHideFlags: 0
@@ -40462,7 +40463,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1264964014
 RectTransform:
   m_ObjectHideFlags: 0
@@ -61088,12 +61089,12 @@ MonoBehaviour:
     targetYawSteps: 4
     modelTilt: {x: 0, y: 0, z: 0}
     modelScale: 1
-  pickupDistance: 1.5
-  tableDistance: 1.7
+  pickupDistance: 1.6
+  tableDistance: 1.9
   lockerDoor: {fileID: 327834931}
   lockerHinge: {fileID: 327834931}
   lockerBodyCollider: {fileID: 927017887}
-  lockerDistance: 1.2
+  lockerDistance: 1.5
   lockerItemDistance: 1.6
   lockerOpenEulerOffset: {x: 0, y: 95, z: 0}
   exitDoor: {fileID: 1711604287}

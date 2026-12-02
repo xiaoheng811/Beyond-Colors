@@ -9956,6 +9956,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BeyondColors.ClassroomPlayerController
   cameraView: {fileID: 33892897}
+  lookOnly: 0
   moveSpeed: 2.5
   mouseSensitivity: 0.14
   lookLimit: 71.5
@@ -10705,6 +10706,10 @@ PrefabInstance:
       propertyPath: 'gameplayControls.Array.data[0]'
       value: 
       objectReference: {fileID: 873242676}
+    - target: {fileID: 8938889777983471351, guid: 5a7056a0d63e7b147ae4d29ac6fcafbc, type: 3}
+      propertyPath: colorBlindWithoutGlasses
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 9154289534278942479, guid: 5a7056a0d63e7b147ae4d29ac6fcafbc, type: 3}
       propertyPath: m_AnchoredPosition.x
       value: 318
