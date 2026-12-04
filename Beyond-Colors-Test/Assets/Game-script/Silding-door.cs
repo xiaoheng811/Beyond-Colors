@@ -25,16 +25,28 @@ namespace BeyondColors
 
         private bool opening;
 
-        public void OpenAndLoadNextScene()
-        {
-            if (opening || doorLeaf == null || !isActiveAndEnabled)
-                return;
+        public void OpenAndLoadNextScene() => StartOpening(nextScene, useChapterLoading: true);
 
-            opening = true;
-            StartCoroutine(OpenThenLoad());
+        public bool TryOpenAndLoadSceneDirectly(string destination)
+        {
+            if (!Application.CanStreamedLevelBeLoaded(destination))
+            {
+                Debug.LogError($"Enable {destination} in the active Build Profile Scene List.", this);
+                return false;
+            }
+            return StartOpening(destination, useChapterLoading: false);
         }
 
-        private IEnumerator OpenThenLoad()
+        private bool StartOpening(string destination, bool useChapterLoading)
+        {
+            if (opening || doorLeaf == null || !isActiveAndEnabled) return false;
+
+            opening = true;
+            StartCoroutine(OpenThenLoad(destination, useChapterLoading));
+            return true;
+        }
+
+        private IEnumerator OpenThenLoad(string destination, bool useChapterLoading)
         {
             Vector3 closedPosition = doorLeaf.localPosition;
             Vector3 openPosition = closedPosition + openOffset;
@@ -50,16 +62,17 @@ namespace BeyondColors
             doorLeaf.localPosition = openPosition;
             yield return new WaitForSecondsRealtime(holdOpenSeconds);
 
-            if (TryGetComponent(out ChapterLoading chapterLoading) && chapterLoading.isActiveAndEnabled)
+            if (useChapterLoading && TryGetComponent(out ChapterLoading chapterLoading) &&
+                chapterLoading.isActiveAndEnabled)
             {
                 chapterLoading.Play();
                 yield break;
             }
 
-            if (Application.CanStreamedLevelBeLoaded(nextScene))
-                SceneManager.LoadSceneAsync(nextScene, LoadSceneMode.Single);
+            if (Application.CanStreamedLevelBeLoaded(destination))
+                SceneManager.LoadSceneAsync(destination, LoadSceneMode.Single);
             else
-                Debug.LogError($"Enable {nextScene} in the active Build Profile Scene List.", this);
+                Debug.LogError($"Enable {destination} in the active Build Profile Scene List.", this);
         }
     }
 

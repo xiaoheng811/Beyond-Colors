@@ -14,9 +14,6 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/scence-2.unity
     guid: c4853d7411c1d644ab3dea00dace797d
-  - enabled: 1
-    path: Assets/scence-3.unity
-    guid: 576a53d810be9864695cd21d99526ec5
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0
