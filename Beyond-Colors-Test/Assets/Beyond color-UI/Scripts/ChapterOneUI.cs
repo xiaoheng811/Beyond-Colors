@@ -237,14 +237,22 @@ namespace BeyondColors
                 Show(Page.Pause);
         }
 
-        public void BackToMenu()
+        public void RestartChapter()
         {
-            if (leaving || !Application.CanStreamedLevelBeLoaded(mainMenuScene))
+            if (page == Page.Pause)
+                LoadScene(gameObject.scene.path);
+        }
+
+        public void BackToMenu() => LoadScene(mainMenuScene);
+
+        private void LoadScene(string scenePath)
+        {
+            if (leaving || !Application.CanStreamedLevelBeLoaded(scenePath))
                 return;
 
             leaving = true;
             RestoreTime();
-            SceneManager.LoadSceneAsync(mainMenuScene, LoadSceneMode.Single);
+            SceneManager.LoadSceneAsync(scenePath, LoadSceneMode.Single);
         }
 
         private void Show(Page next)
