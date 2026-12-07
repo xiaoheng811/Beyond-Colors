@@ -62819,7 +62819,7 @@ MonoBehaviour:
     placementReference: {fileID: 467667755}
     correctItem: {fileID: 4668226125562715913}
     kind: 0
-    targetYawSteps: -10
+    targetYawSteps: -5
     useFixedStartingYaw: 1
     startingYawOffsetDegrees: 50
     modelTilt: {x: 0, y: 0, z: 0}
@@ -62839,7 +62839,7 @@ MonoBehaviour:
     placementReference: {fileID: 7500973853278033885}
     correctItem: {fileID: 896146238}
     kind: 2
-    targetYawSteps: -6
+    targetYawSteps: -2
     useFixedStartingYaw: 1
     startingYawOffsetDegrees: 50
     modelTilt: {x: 0, y: 0, z: 0}

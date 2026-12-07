@@ -2184,7 +2184,7 @@ MonoBehaviour:
   openOffset: {x: 0.9, y: 0, z: 0}
   slideSeconds: 2
   holdOpenSeconds: 0.5
-  nextScene: Assets/scence-2.unity
+  nextScene: Assets/Level-2.unity
 --- !u!114 &149198943
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2197,7 +2197,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e931e646a1465ec7e54f6288c89b0cd2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BeyondColors.ChapterLoading
-  levelScene: Assets/scence-2.unity
+  levelScene: Assets/Level-2.unity
   minimumSeconds: 3
   overlay: {fileID: 1865976847}
   progressFill: {fileID: 2100368479}
