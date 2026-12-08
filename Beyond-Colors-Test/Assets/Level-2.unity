@@ -62800,7 +62800,7 @@ MonoBehaviour:
     supportCollider: {fileID: 0}
   - model: {fileID: 622833314}
     englishName: Pear-C
-    chineseName: "\u68A8B"
+    chineseName: "\u68A8C"
     inventoryIcon: {fileID: 21300000, guid: bb8a5865c0051d641b9d6544f616ab3e, type: 3}
     kind: 2
     insideLocker: 0
@@ -62819,7 +62819,7 @@ MonoBehaviour:
     placementReference: {fileID: 467667755}
     correctItem: {fileID: 4668226125562715913}
     kind: 0
-    targetYawSteps: -5
+    targetYawSteps: -6
     useFixedStartingYaw: 1
     startingYawOffsetDegrees: 50
     modelTilt: {x: 0, y: 0, z: 0}
