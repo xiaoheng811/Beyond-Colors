@@ -91,6 +91,7 @@ namespace BeyondColors
         [SerializeField, Min(0.1f)] private float tableDistance = 2.5f;
         [SerializeField] private AudioSource placementAudioSource;
         [SerializeField] private AudioClip placementSound;
+        [SerializeField] private AudioClip clueSuccessSound;
 
         [Header("Table rotation hint")]
         [SerializeField] private GameObject tableRotationHint;
@@ -129,6 +130,7 @@ namespace BeyondColors
         private MainMenu languageMenu;
         private int worldChoice = -1;
         private int selectedTableSlot = -1;
+        private int previousMatchedCount;
         private bool lockerOpen, lockerOpening, nearTable, tableSolved, exiting, ready;
         private bool chinese, languageSet;
         private bool Gameplay => gameplayHud == null || gameplayHud.activeInHierarchy;
@@ -601,6 +603,11 @@ namespace BeyondColors
                     matched++;
 
             if (chapterUI != null) chapterUI.SetClueCount(matched);
+
+            if (matched > previousMatchedCount && placementAudioSource != null && clueSuccessSound != null)
+                placementAudioSource.PlayOneShot(clueSuccessSound, 0.75f);
+
+            previousMatchedCount = matched;
             if (matched != displays.Length || tableSolved) return;
 
             tableSolved = true;

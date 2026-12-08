@@ -62849,6 +62849,7 @@ MonoBehaviour:
   tableDistance: 1.9
   placementAudioSource: {fileID: 2030294878}
   placementSound: {fileID: 8300000, guid: f4820ec5d5105c249b02993b4bbdf5ac, type: 3}
+  clueSuccessSound: {fileID: 8300000, guid: 11ea2736c51c2ba40a04eb618db9aa4d, type: 3}
   tableRotationHint: {fileID: 446525140}
   lockerDoor: {fileID: 327834931}
   lockerHinge: {fileID: 327834931}
